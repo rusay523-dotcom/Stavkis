@@ -7,7 +7,7 @@
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <style>
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: #0d1117;
             color: #e6edf3;
             margin: 0;
@@ -20,10 +20,13 @@
             margin: 12px 0 20px;
             font-size: 24px;
         }
-        .loading {
+        .loading, .error {
             text-align: center;
             color: #8b949e;
             margin: 30px 0;
+        }
+        .error {
+            color: #ff6b6b;
         }
         .match {
             background: #161b22;
@@ -57,7 +60,6 @@
             cursor: pointer;
             width: 100%;
             margin-top: 10px;
-            touch-action: manipulation;
         }
         button:active {
             background: #2ea043;
@@ -73,11 +75,6 @@
             color: #8b949e;
             font-size: 12px;
         }
-        .error {
-            color: #ff6b6b;
-            text-align: center;
-            padding: 16px;
-        }
     </style>
 </head>
 <body>
@@ -92,93 +89,106 @@
         Telegram.WebApp.MainButton.setText("Закрыть").show().onClick(() => Telegram.WebApp.close());
 
         const API_KEY = '632d6832fba9cc24feb29f4629ff2896';
-        
-        // Лиги, которые можно использовать:
-        // soccer_epl                → АПЛ (Английская Премьер-лига)
-        // soccer_uefa_champions_league → Лига чемпионов
-        // soccer_germany_bundesliga → Бундеслига
-        // soccer_spain_la_liga      → Ла Лига
-        // soccer_italy_serie_a      → Серия А
-        const SPORT = 'soccer_epl';
-        const REGIONS = 'eu';  // eu / uk / us / au
+        const SPORT = 'soccer_epl';         // АПЛ, можно поменять на soccer_uefa_champions_league и т.д.
+        const REGIONS = 'eu';               // eu, uk, us
 
         async function loadMatches() {
-            const url = https://api.the-odds-api.com/v4/sports/${SPORT}/odds/?apiKey=${632d6832fba9cc24feb29f4629ff2896}&regions=${REGIONS}&markets=h2h&oddsFormat=decimal;
+            const url = `https://api.the-odds-api.com/v4/sports/${SPORT}/odds/?apiKey=${API_KEY}&regions=${REGIONS}&markets=h2h&oddsFormat=decimal`;
             
             try {
-                const res = await fetch(url);
+                const response = await fetch(url);
                 
-                if (!res.ok) {
-                    if (res.status === 401) throw new Error("Неверный или неактивный API-ключ");
-                    if (res.status === 429) throw new Error("Превышен лимит бесплатных запросов (500 в месяц)");
-                    throw new Error(`Ошибка сервера: ${res.status}`);
+                if (!response.ok) {
+                    if (response.status === 401) {
+                        throw new Error("Ошибка 401: Неверный или неактивный API-ключ. Проверьте на the-odds-api.com");
+                    }
+                    if (response.status === 429) {
+                        throw new Error("Ошибка 429: Лимит запросов превышен (500 в месяц на бесплатном плане)");
+                    }
+                    throw new Error(`Ошибка API: ${response.status} ${response.statusText}`);
                 }
-                
-                const matches = await res.json();
+
+                const matches = await response.json();
                 const container = document.getElementById('matches');
                 container.innerHTML = '';
 
-                if (!matches || matches.length === 0) {
-                    container.innerHTML = '<p class="error">Сейчас нет предстоящих матчей в этой лиге<br>Попробуй позже или другую лигу</p>';
+                if (matches.length === 0) {
+                    container.innerHTML = '<p class="error">Сейчас нет предстоящих матчей в этой лиге</p>';
                     return;
                 }
 
-                matches.slice(0, 6).forEach(match => {const home = match.home_team;
+                matches.slice(0, 6).forEach(match => {
+                    const home = match.home_team;
                     const away = match.away_team;
-                    const time = new Date(match.commence_time).toLocaleString('ru-RU', {
-                        weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+                    const commenceTime = new Date(match.commence_time);
+                    const timeStr = commenceTime.toLocaleString('ru-RU', {
+                        weekday: 'short',
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit'
                     });
-                    
-                    const book = match.bookmakers?.[0];
-                    const homeOdds = book?.markets?.[0]?.outcomes?.find(o => o.name === home)?.price?.toFixed(2) || '—';
-                    const drawOdds = book?.markets?.[0]?.outcomes?.find(o => o.name === 'Draw')?.price?.toFixed(2) || '—';
-                    const awayOdds = book?.markets?.[0]?.outcomes?.find(o => o.name === away)?.price?.toFixed(2) || '—';
+
+                    const bookmaker = match.bookmakers?.[0];
+                    let homeOdds = '—', drawOdds = '—', awayOdds = '—';
+
+                    if (bookmaker && bookmaker.markets?.[0]?.outcomes) {
+                        homeOdds = bookmaker.markets[0].outcomes.find(o => o.name === home)?.price?.toFixed(2) || '—';
+                        drawOdds = bookmaker.markets[0].outcomes.find(o => o.name === 'Draw')?.price?.toFixed(2) || '—';
+                        awayOdds = bookmaker.markets[0].outcomes.find(o => o.name === away)?.price?.toFixed(2) || '—';
+                    }
 
                     const div = document.createElement('div');
                     div.className = 'match';
                     div.innerHTML = `
                         <div class="teams">${home} — ${away}</div>
-                        <div class="time">${time}</div>
+                        <div class="time">${timeStr}</div>
                         <div class="odds">П1 ${homeOdds}  |  X ${drawOdds}  |  П2 ${awayOdds}</div>
-                        <button onclick="showPrediction('${home.replace(/'/g, "\\'")}', '${away.replace(/'/g, "\\'")}', ${homeOdds !== '—' ? homeOdds : 0}, ${drawOdds !== '—' ? drawOdds : 0}, ${awayOdds !== '—' ? awayOdds : 0})">
-                            Показать прогноз
-                        </button>
+                        <button class="predict-btn">Показать прогноз</button>
                     `;
+
+                    div.querySelector('.predict-btn').onclick = () => {
+                        const ho = homeOdds !== '—' ? parseFloat(homeOdds) : 0;
+                        const dr = drawOdds !== '—' ? parseFloat(drawOdds) : 0;
+                        const ao = awayOdds !== '—' ? parseFloat(awayOdds) : 0;
+                        showPrediction(home, away, ho, dr, ao);
+                    };
+
                     container.appendChild(div);
                 });
-            } catch (e) {
+            } catch (error) {
+                console.error('Ошибка загрузки матчей:', error);
                 document.getElementById('matches').innerHTML = 
-                    <p class="error">Не удалось загрузить данные<br>${e.message}</p>;
-                console.error(e);
+                    `<p class="error">Не удалось загрузить матчи<br>${error.message}</p>`;
             }
         }
 
         function showPrediction(home, away, homeOdds, drawOdds, awayOdds) {
-            let text = '';
-            const p1 = homeOdds ? Math.round(100 / homeOdds * 92) : 0;
-            const px = drawOdds ? Math.round(100 / drawOdds * 92) : 0;
-            const p2 = awayOdds ? Math.round(100 / awayOdds * 92) : 0;
+            let predictionText = '';
+            const pHome = homeOdds ? Math.round((1 / homeOdds) * 100 * 0.92) : 0; // 92% — примерная корректировка маржи
+            const pDraw = drawOdds ? Math.round((1 / drawOdds) * 100 * 0.92) : 0;
+            const pAway = awayOdds ? Math.round((1 / awayOdds) * 100 * 0.92) : 0;
 
-            if (p1 > 60) {
-                text = Явный фаворит — ${home} (${p1}%)! Высокая вероятность победы хозяев.;
-            } else if (p2 > 60) {
-                text = ${away} выглядит предпочтительнее (${p2}%)! Гости могут выиграть.;
-            } else if (px > 32) {
-                text = Высокая вероятность ничьей (${px}%). Осторожный матч.;
+            if (pHome > 60) {
+                predictionText = `Явный фаворит — ${home} (${pHome}%)! Высокая вероятность победы хозяев.`;
+            } else if (pAway > 60) {
+                predictionText = `${away} выглядит сильнее (${pAway}%)! Гости могут взять верх.`;
+            } else if (pDraw > 32) {
+                predictionText = `Вероятна ничья (${pDraw}%). Осторожный и равный матч.`;
             } else {
-                text = Равные шансы. Нет явного фаворита (П1 ~${p1}%, П2 ~${p2}%).;
+                predictionText = `Равные шансы. Нет явного фаворита (П1 ~${pHome}%, П2 ~${pAway}%).`;
             }
 
             document.getElementById('result').innerHTML = `
-                <h2 style="margin:0 0 12px">${home} — ${away}</h2>
-                <p>${text}</p>
-                <small>Расчёт по коэффициентам (с учётом средней маржи ~8%).<br>Футбол всегда непредсказуем!</small>
+                <h2>${home} — ${away}</h2>
+                <p>${predictionText}</p>
+                <small>Вероятности рассчитаны по коэффициентам (примерная корректировка маржи ~8%). Футбол непредсказуем!</small>
             `;
-            
-            document.getElementById('result').scrollIntoView({behavior: 'smooth'});
+
+            document.getElementById('result').scrollIntoView({ behavior: 'smooth' });
         }
 
-        // Запуск загрузки
+        // Запускаем загрузку сразу
         loadMatches();
     </script>
 </body>
