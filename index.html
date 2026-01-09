@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Прогнозы на футбол</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: #0d1117;
+            color: #e6edf3;
+            margin: 0;
+            padding: 16px;
+            line-height: 1.4;
+        }
+        h1 {
+            color: #58a6ff;
+            text-align: center;
+            margin: 12px 0 20px;
+            font-size: 24px;
+        }
+        .loading {
+            text-align: center;
+            color: #8b949e;
+            margin: 30px 0;
+        }
+        .match {
+            background: #161b22;
+            border-radius: 12px;
+            padding: 16px;
+            margin: 12px 0;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+        }
+        .teams {
+            font-weight: bold;
+            font-size: 18px;
+            margin-bottom: 6px;
+        }
+        .time {
+            color: #8b949e;
+            font-size: 14px;
+            margin-bottom: 10px;
+        }
+        .odds {
+            margin: 8px 0;
+            font-size: 15px;
+        }
+        button {
+            background: #238636;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            width: 100%;
+            margin-top: 10px;
+            touch-action: manipulation;
+        }
+        button:active {
+            background: #2ea043;
+        }
+        #result {
+            margin-top: 24px;
+            padding: 16px;
+            background: #21262d;
+            border-radius: 12px;
+            min-height: 120px;
+        }
+        small {
+            color: #8b949e;
+            font-size: 12px;
+        }
+        .error {
+            color: #ff6b6b;
+            text-align: center;
+            padding: 16px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Прогнозы на футбол ⚽</h1>
+    
+    <div id="matches" class="loading">Загружаем актуальные матчи...</div>
+    <div id="result"></div>
+
+    <script>
+        Telegram.WebApp.ready();
+        Telegram.WebApp.expand();
+        Telegram.WebApp.MainButton.setText("Закрыть").show().onClick(() => Telegram.WebApp.close());
+
+        const API_KEY = '632d6832fba9cc24feb29f4629ff2896';
+        
+        // Лиги, которые можно использовать:
+        // soccer_epl                → АПЛ (Английская Премьер-лига)
+        // soccer_uefa_champions_league → Лига чемпионов
+        // soccer_germany_bundesliga → Бундеслига
+        // soccer_spain_la_liga      → Ла Лига
+        // soccer_italy_serie_a      → Серия А
+        const SPORT = 'soccer_epl';
+        const REGIONS = 'eu';  // eu / uk / us / au
+
+        async function loadMatches() {
+            const url = https://api.the-odds-api.com/v4/sports/${SPORT}/odds/?apiKey=${632d6832fba9cc24feb29f4629ff2896}&regions=${REGIONS}&markets=h2h&oddsFormat=decimal;
+            
+            try {
+                const res = await fetch(url);
+                
+                if (!res.ok) {
+                    if (res.status === 401) throw new Error("Неверный или неактивный API-ключ");
+                    if (res.status === 429) throw new Error("Превышен лимит бесплатных запросов (500 в месяц)");
+                    throw new Error(`Ошибка сервера: ${res.status}`);
+                }
+                
+                const matches = await res.json();
+                const container = document.getElementById('matches');
+                container.innerHTML = '';
+
+                if (!matches || matches.length === 0) {
+                    container.innerHTML = '<p class="error">Сейчас нет предстоящих матчей в этой лиге<br>Попробуй позже или другую лигу</p>';
+                    return;
+                }
+
+                matches.slice(0, 6).forEach(match => {const home = match.home_team;
+                    const away = match.away_team;
+                    const time = new Date(match.commence_time).toLocaleString('ru-RU', {
+                        weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+                    });
+                    
+                    const book = match.bookmakers?.[0];
+                    const homeOdds = book?.markets?.[0]?.outcomes?.find(o => o.name === home)?.price?.toFixed(2) || '—';
+                    const drawOdds = book?.markets?.[0]?.outcomes?.find(o => o.name === 'Draw')?.price?.toFixed(2) || '—';
+                    const awayOdds = book?.markets?.[0]?.outcomes?.find(o => o.name === away)?.price?.toFixed(2) || '—';
+
+                    const div = document.createElement('div');
+                    div.className = 'match';
+                    div.innerHTML = `
+                        <div class="teams">${home} — ${away}</div>
+                        <div class="time">${time}</div>
+                        <div class="odds">П1 ${homeOdds}  |  X ${drawOdds}  |  П2 ${awayOdds}</div>
+                        <button onclick="showPrediction('${home.replace(/'/g, "\\'")}', '${away.replace(/'/g, "\\'")}', ${homeOdds !== '—' ? homeOdds : 0}, ${drawOdds !== '—' ? drawOdds : 0}, ${awayOdds !== '—' ? awayOdds : 0})">
+                            Показать прогноз
+                        </button>
+                    `;
+                    container.appendChild(div);
+                });
+            } catch (e) {
+                document.getElementById('matches').innerHTML = 
+                    <p class="error">Не удалось загрузить данные<br>${e.message}</p>;
+                console.error(e);
+            }
+        }
+
+        function showPrediction(home, away, homeOdds, drawOdds, awayOdds) {
+            let text = '';
+            const p1 = homeOdds ? Math.round(100 / homeOdds * 92) : 0;
+            const px = drawOdds ? Math.round(100 / drawOdds * 92) : 0;
+            const p2 = awayOdds ? Math.round(100 / awayOdds * 92) : 0;
+
+            if (p1 > 60) {
+                text = Явный фаворит — ${home} (${p1}%)! Высокая вероятность победы хозяев.;
+            } else if (p2 > 60) {
+                text = ${away} выглядит предпочтительнее (${p2}%)! Гости могут выиграть.;
+            } else if (px > 32) {
+                text = Высокая вероятность ничьей (${px}%). Осторожный матч.;
+            } else {
+                text = Равные шансы. Нет явного фаворита (П1 ~${p1}%, П2 ~${p2}%).;
+            }
+
+            document.getElementById('result').innerHTML = `
+                <h2 style="margin:0 0 12px">${home} — ${away}</h2>
+                <p>${text}</p>
+                <small>Расчёт по коэффициентам (с учётом средней маржи ~8%).<br>Футбол всегда непредсказуем!</small>
+            `;
+            
+            document.getElementById('result').scrollIntoView({behavior: 'smooth'});
+        }
+
+        // Запуск загрузки
+        loadMatches();
+    </script>
+</body>
+</html>
